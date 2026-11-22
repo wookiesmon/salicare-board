@@ -1,10 +1,10 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { ExternalLink, Trash2, X } from "lucide-react";
-import { PHASES, PRIORITY_LABEL, STATUSES, todayISO, type Priority, type Status, type Task } from "@/lib/data";
+import { ArrowRight, ExternalLink, Lock, Trash2, X } from "lucide-react";
+import { blockersOf, dependentsOf, formatDate, PHASES, PRIORITY_LABEL, STATUSES, todayISO, type Priority, type Status, type Task } from "@/lib/data";
 import { useStore } from "@/lib/store";
-import { buttonClass, ghostButtonClass, inputClass } from "./ui";
+import { buttonClass, ghostButtonClass, inputClass, StatusPill } from "./ui";
 
 type PanelState = { mode: "closed" } | { mode: "new"; defaults?: Partial<Task> } | { mode: "edit"; id: string };
 
@@ -53,7 +53,8 @@ export function TaskPanelProvider({ children }: { children: React.ReactNode }) {
 }
 
 function TaskSheet({ state, onClose }: { state: Exclude<PanelState, { mode: "closed" }>; onClose: () => void }) {
-  const { tasks, addTask, updateTask, deleteTask } = useStore();
+  const { tasks, deps, addTask, updateTask, deleteTask, addDependency, removeDependency } = useStore();
+  const { openTask } = useTaskPanel();
   const existing = state.mode === "edit" ? tasks.find((t) => t.id === state.id) : undefined;
   const defaults = state.mode === "new" ? state.defaults : undefined;
 
@@ -63,17 +64,33 @@ function TaskSheet({ state, onClose }: { state: Exclude<PanelState, { mode: "clo
     status: existing?.status ?? defaults?.status ?? "todo",
     priority: existing?.priority ?? defaults?.priority ?? "p2",
     due: existing?.due ?? defaults?.due ?? todayISO(),
+    startDate: existing?.startDate ?? "",
     notes: existing?.notes ?? "",
     docUrl: existing?.docUrl ?? "",
   }));
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  // Adding a blocker can push this task later on the server; keep the form in step
+  // so pressing Save afterwards doesn't put the old dates back.
+  const serverDue = existing?.due;
+  const serverStart = existing?.startDate;
+  useEffect(() => {
+    if (!serverDue) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mirror server-side reschedule into the open form
+    setDraft((d) => ({ ...d, due: serverDue, startDate: serverStart ?? "" }));
+  }, [serverDue, serverStart]);
 
   const set = <K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) => setDraft((d) => ({ ...d, [k]: v }));
 
   function save(e: React.FormEvent) {
     e.preventDefault();
     if (!draft.title.trim()) return;
-    const clean = { ...draft, title: draft.title.trim(), docUrl: draft.docUrl?.trim() || undefined };
+    if (draft.startDate && draft.startDate > draft.due) {
+      setDateError("The start date must be on or before the due date.");
+      return;
+    }
+    const clean = { ...draft, title: draft.title.trim(), docUrl: draft.docUrl?.trim() || undefined, startDate: draft.startDate || undefined };
     if (existing) updateTask(existing.id, clean);
     else addTask(clean);
     onClose();
@@ -127,10 +144,27 @@ function TaskSheet({ state, onClose }: { state: Exclude<PanelState, { mode: "clo
             </select>
           </label>
           <label className="grid gap-1 text-sm">
+            <span className="text-muted">Start date <span className="text-xs">(optional)</span></span>
+            <input id="task-start" type="date" className={inputClass} value={draft.startDate} onChange={(e) => { set("startDate", e.target.value); setDateError(null); }} />
+          </label>
+          <label className="grid gap-1 text-sm">
             <span className="text-muted">Due date</span>
-            <input id="task-due" type="date" className={inputClass} value={draft.due} onChange={(e) => set("due", e.target.value)} required />
+            <input id="task-due" type="date" className={inputClass} value={draft.due} onChange={(e) => { set("due", e.target.value); setDateError(null); }} required />
           </label>
         </div>
+        {dateError && <p className="text-sm text-bad">{dateError}</p>}
+
+        {existing && (
+          <Links
+            task={existing}
+            blockers={blockersOf(existing.id, deps, tasks)}
+            dependents={dependentsOf(existing.id, deps, tasks)}
+            candidates={tasks.filter((t) => t.id !== existing.id && !deps.some((d) => d.taskId === existing.id && d.dependsOnId === t.id))}
+            onAdd={(blockerId) => addDependency(existing.id, blockerId)}
+            onRemove={(taskId, blockerId) => removeDependency(taskId, blockerId)}
+            onOpen={openTask}
+          />
+        )}
 
         <label className="grid gap-1 text-sm">
           <span className="text-muted">Google Doc link</span>
@@ -172,6 +206,72 @@ function TaskSheet({ state, onClose }: { state: Exclude<PanelState, { mode: "clo
           </div>
         </div>
       </form>
+    </div>
+  );
+}
+
+/** "Blocked by" and "Blocks" lists. Links save immediately, separate from the form's Save. */
+function Links({
+  task,
+  blockers,
+  dependents,
+  candidates,
+  onAdd,
+  onRemove,
+  onOpen,
+}: {
+  task: Task;
+  blockers: Task[];
+  dependents: Task[];
+  candidates: Task[];
+  onAdd: (blockerId: string) => void;
+  onRemove: (taskId: string, blockerId: string) => void;
+  onOpen: (id: string) => void;
+}) {
+  const sorted = [...candidates].sort((a, b) => a.due.localeCompare(b.due));
+  return (
+    <section className="grid gap-3 rounded-lg border border-line bg-bg p-3 text-sm">
+      <div className="grid gap-1.5">
+        <div className="flex items-center gap-1.5 font-semibold"><Lock className="size-3.5" aria-hidden /> Blocked by</div>
+        {blockers.length === 0 && <p className="text-xs text-muted">Nothing. This task can start any time.</p>}
+        {blockers.map((b) => (
+          <LinkRow key={b.id} task={b} onOpen={() => onOpen(b.id)} onRemove={() => onRemove(task.id, b.id)} />
+        ))}
+        <select
+          id="task-add-blocker"
+          aria-label="Add a task this one waits for"
+          className={`${inputClass} py-1.5 text-xs`}
+          value=""
+          onChange={(e) => e.target.value && onAdd(e.target.value)}
+        >
+          <option value="">+ Add a task this one waits for…</option>
+          {sorted.map((t) => (
+            <option key={t.id} value={t.id}>{formatDate(t.due)} · {t.title}</option>
+          ))}
+        </select>
+      </div>
+      {dependents.length > 0 && (
+        <div className="grid gap-1.5">
+          <div className="flex items-center gap-1.5 font-semibold"><ArrowRight className="size-3.5" aria-hidden /> Blocks</div>
+          {dependents.map((d) => (
+            <LinkRow key={d.id} task={d} onOpen={() => onOpen(d.id)} onRemove={() => onRemove(d.id, task.id)} />
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-muted">If this task&apos;s due date moves later, the tasks it blocks move later too, and so on down the chain to launch.</p>
+    </section>
+  );
+}
+
+function LinkRow({ task, onOpen, onRemove }: { task: Task; onOpen: () => void; onRemove: () => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <button type="button" onClick={onOpen} className="min-w-0 flex-1 truncate text-left hover:text-accent">{task.title}</button>
+      <StatusPill status={task.status} />
+      <span className="font-mono text-xs whitespace-nowrap text-muted">{formatDate(task.due)}</span>
+      <button type="button" onClick={onRemove} className="rounded p-0.5 text-muted hover:text-bad" aria-label={`Remove link to ${task.title}`}>
+        <X className="size-3.5" />
+      </button>
     </div>
   );
 }

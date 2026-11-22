@@ -12,11 +12,11 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Plus } from "lucide-react";
-import { formatDate, PHASES, STATUSES, type Status, type Task } from "@/lib/data";
+import { Lock, Plus } from "lucide-react";
+import { formatDate, isBlocked, PHASES, STATUSES, type Status, type Task } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { useTaskPanel } from "@/components/task-panel";
-import { inputClass, OverduePill, PageHeader, PhasePill, PriorityPill } from "@/components/ui";
+import { inputClass, OverduePill, PageHeader, PhasePill, Pill, PriorityPill } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 export default function BoardPage() {
@@ -97,6 +97,8 @@ function DraggableCard({ task }: { task: Task }) {
 
 function Card({ task, dragging }: { task: Task; dragging?: boolean }) {
   const { openTask } = useTaskPanel();
+  const { tasks, deps } = useStore();
+  const blocked = task.status !== "done" && isBlocked(task.id, deps, tasks);
   return (
     <div
       onClick={() => openTask(task.id)}
@@ -110,6 +112,9 @@ function Card({ task, dragging }: { task: Task; dragging?: boolean }) {
         <PhasePill phaseId={task.phaseId} />
         <PriorityPill priority={task.priority} />
         <OverduePill task={task} />
+        {blocked && (
+          <Pill tone="warn"><Lock className="mr-0.5 size-3" aria-hidden />blocked</Pill>
+        )}
         <span className="ml-auto font-mono text-[11px] text-muted">{formatDate(task.due)}</span>
       </div>
     </div>

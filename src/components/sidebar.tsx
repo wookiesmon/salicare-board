@@ -11,6 +11,7 @@ const MAIN = [
   { href: "/tasks", label: "My Tasks", icon: CheckSquare },
   { href: "/board", label: "Board", icon: Columns3 },
   { href: "/list", label: "List", icon: List },
+  { href: "/timeline", label: "Timeline", icon: GanttChart },
 ];
 
 const RECORDS = [
@@ -18,10 +19,7 @@ const RECORDS = [
   { href: "/regulatory", label: "Regulatory", icon: ShieldCheck },
 ];
 
-const SOON = [
-  { label: "Timeline", icon: GanttChart },
-  { label: "Calendar", icon: CalendarDays },
-];
+const SOON = [{ label: "Calendar", icon: CalendarDays }];
 
 // The phone tab bar leaves out List to fit; it is reachable from the desktop sidebar.
 const MOBILE = [MAIN[0], MAIN[1], MAIN[2], ...RECORDS, { href: "/settings", label: "Settings", icon: Settings }];

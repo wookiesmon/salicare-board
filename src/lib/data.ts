@@ -15,9 +15,29 @@ export type Task = {
   priority: Priority;
   /** ISO date, yyyy-mm-dd */
   due: string;
+  /** Optional start, for the timeline. A task without one shows as a single-day mark. */
+  startDate?: string;
   notes?: string;
   docUrl?: string;
 };
+
+/** `taskId` cannot start until `dependsOnId` is finished. */
+export type Dependency = { taskId: string; dependsOnId: string };
+
+export function blockersOf(taskId: string, deps: Dependency[], tasks: Task[]): Task[] {
+  const ids = new Set(deps.filter((d) => d.taskId === taskId).map((d) => d.dependsOnId));
+  return tasks.filter((t) => ids.has(t.id));
+}
+
+export function dependentsOf(taskId: string, deps: Dependency[], tasks: Task[]): Task[] {
+  const ids = new Set(deps.filter((d) => d.dependsOnId === taskId).map((d) => d.taskId));
+  return tasks.filter((t) => ids.has(t.id));
+}
+
+/** True while any blocker of the task is not done. */
+export function isBlocked(taskId: string, deps: Dependency[], tasks: Task[]): boolean {
+  return blockersOf(taskId, deps, tasks).some((t) => t.status !== "done");
+}
 
 export const STATUSES: { id: Status; label: string }[] = [
   { id: "todo", label: "To do" },

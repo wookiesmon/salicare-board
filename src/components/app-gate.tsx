@@ -17,11 +17,11 @@ export function AppGate({ children }: { children: React.ReactNode }) {
 
   const resolve = useCallback(async (session: Session | null) => {
     if (!session) return setPhase({ kind: "signed-out" });
-    const { data } = await supabase.from("workspaces").select("id, name, launch_date").order("created_at").limit(1);
+    const { data } = await supabase.from("workspaces").select("id, name, launch_date, launch_task_id").order("created_at").limit(1);
     const ws = data?.[0];
     setPhase(
       ws
-        ? { kind: "ready", session, workspace: { id: ws.id, name: ws.name, launchDate: ws.launch_date } }
+        ? { kind: "ready", session, workspace: { id: ws.id, name: ws.name, launchDate: ws.launch_date, launchTaskId: ws.launch_task_id } }
         : { kind: "no-workspace", session },
     );
   }, []);
@@ -56,7 +56,15 @@ export function AppGate({ children }: { children: React.ReactNode }) {
 }
 
 function ErrorBanner() {
-  const { error, clearError } = useStore();
+  const { error, clearError, notice, clearNotice } = useStore();
+  if (!error && notice) {
+    return (
+      <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-info bg-info-soft px-4 py-3 text-sm text-info">
+        <span>{notice}</span>
+        <button className="font-semibold" onClick={clearNotice}>OK</button>
+      </div>
+    );
+  }
   if (!error) return null;
   return (
     <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-bad bg-bad-soft px-4 py-3 text-sm text-bad">
