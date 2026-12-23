@@ -19,7 +19,72 @@ export type Task = {
   startDate?: string;
   notes?: string;
   docUrl?: string;
+  assigneeId?: string;
 };
+
+export const LABEL_COLORS = ["teal", "blue", "amber", "red", "violet", "pink", "green", "slate"] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+export type Label = { id: string; name: string; color: LabelColor };
+export type TaskLabel = { taskId: string; labelId: string };
+
+export type Member = { userId: string; email: string; displayName?: string; role: "owner" | "member" };
+
+export function memberName(m: Member | undefined): string {
+  if (!m) return "Unassigned";
+  return m.displayName || m.email.split("@")[0];
+}
+
+export function initials(m: Member | undefined): string {
+  const name = memberName(m);
+  return name.slice(0, 2).toUpperCase();
+}
+
+/** Labels suggested for a Salicare workspace: partners first, then topics. */
+export const SUGGESTED_LABELS: { name: string; color: LabelColor }[] = [
+  { name: "동일제약", color: "teal" },
+  { name: "유길삼", color: "amber" },
+  { name: "NIENTE", color: "violet" },
+  { name: "튜브·캡", color: "blue" },
+  { name: "식약처", color: "red" },
+  { name: "마케팅", color: "pink" },
+  { name: "법무·세무", color: "slate" },
+];
+
+export type ViewFilters = {
+  status?: "open" | "all" | Status;
+  phaseId?: string;
+  labelId?: string;
+  /** "me", "none" (unassigned) or a member's user id */
+  assignee?: string;
+  due?: "overdue" | "week" | "month";
+  q?: string;
+};
+
+export type SavedView = { id: string; name: string; filters: ViewFilters };
+
+export function applyFilters(
+  tasks: Task[],
+  f: ViewFilters,
+  ctx: { taskLabels: TaskLabel[]; meId: string; today?: string },
+): Task[] {
+  const today = ctx.today ?? todayISO();
+  const status = f.status ?? "open";
+  const q = f.q?.trim().toLowerCase();
+  const labelled = f.labelId ? new Set(ctx.taskLabels.filter((x) => x.labelId === f.labelId).map((x) => x.taskId)) : null;
+  return tasks.filter((t) => {
+    if (status === "open" ? t.status === "done" : status !== "all" && t.status !== status) return false;
+    if (f.phaseId && t.phaseId !== f.phaseId) return false;
+    if (labelled && !labelled.has(t.id)) return false;
+    if (f.assignee === "me" && t.assigneeId !== ctx.meId) return false;
+    if (f.assignee === "none" && t.assigneeId) return false;
+    if (f.assignee && f.assignee !== "me" && f.assignee !== "none" && t.assigneeId !== f.assignee) return false;
+    if (f.due === "overdue" && !(t.status !== "done" && t.due < today)) return false;
+    if (f.due === "week" && t.due > addDays(today, 7)) return false;
+    if (f.due === "month" && t.due > addDays(today, 31)) return false;
+    if (q && !t.title.toLowerCase().includes(q) && !t.notes?.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
 
 /** `taskId` cannot start until `dependsOnId` is finished. */
 export type Dependency = { taskId: string; dependsOnId: string };

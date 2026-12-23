@@ -1,9 +1,11 @@
 "use client";
 
+import { Suspense } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { CalendarDays, CheckSquare, Columns3, Factory, GanttChart, Home, List, Plus, Settings, ShieldCheck } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Bookmark, CalendarDays, CheckSquare, Columns3, Factory, GanttChart, Home, List, Plus, Settings, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useStore } from "@/lib/store";
 import { useTaskPanel } from "./task-panel";
 
 const MAIN = [
@@ -30,7 +32,7 @@ export function Sidebar() {
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-1 border-r border-line bg-sunk px-3 py-4 md:flex">
+      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-sunk px-3 py-4 md:flex">
         <Link href="/" className="mb-4 flex items-center gap-2 px-2 text-[15px] font-semibold">
           <span className="size-5 rounded-md bg-gradient-to-br from-accent to-[#7fe0cf]" aria-hidden />
           Salicare
@@ -60,6 +62,9 @@ export function Sidebar() {
             </Link>
           );
         })}
+        <Suspense fallback={null}>
+          <SavedViews />
+        </Suspense>
         <p className="mt-5 px-2 pb-1 font-mono text-[10.5px] tracking-widest text-muted uppercase">Records</p>
         {RECORDS.map(({ href, label, icon: Icon }) => (
           <Link
@@ -114,6 +119,31 @@ export function Sidebar() {
           );
         })}
       </nav>
+    </>
+  );
+}
+
+function SavedViews() {
+  const { views } = useStore();
+  const path = usePathname();
+  const current = useSearchParams().get("view");
+  if (!views.length) return null;
+  return (
+    <>
+      <p className="mt-5 px-2 pb-1 font-mono text-[10.5px] tracking-widest text-muted uppercase">Views</p>
+      {views.map((v) => (
+        <Link
+          key={v.id}
+          href={`/list?view=${v.id}`}
+          className={cn(
+            "flex items-center gap-2.5 truncate rounded-md px-2 py-1.5 text-sm text-muted hover:text-fg",
+            path === "/list" && current === v.id && "border border-line bg-surface font-semibold text-fg",
+          )}
+        >
+          <Bookmark className="size-4 shrink-0" aria-hidden />
+          <span className="truncate">{v.name}</span>
+        </Link>
+      ))}
     </>
   );
 }

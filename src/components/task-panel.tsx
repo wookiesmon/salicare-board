@@ -1,10 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { ArrowRight, ExternalLink, Lock, Trash2, X } from "lucide-react";
-import { blockersOf, dependentsOf, formatDate, PHASES, PRIORITY_LABEL, STATUSES, todayISO, type Priority, type Status, type Task } from "@/lib/data";
+import { ArrowRight, Check, ExternalLink, Lock, Plus, Trash2, X } from "lucide-react";
+import { blockersOf, dependentsOf, formatDate, LABEL_COLORS, memberName, PHASES, PRIORITY_LABEL, STATUSES, todayISO, type Label, type Priority, type Status, type Task } from "@/lib/data";
 import { useStore } from "@/lib/store";
-import { buttonClass, ghostButtonClass, inputClass, StatusPill } from "./ui";
+import { cn } from "@/lib/utils";
+import { buttonClass, ghostButtonClass, inputClass, LABEL_DOT, LabelChip, StatusPill } from "./ui";
 
 type PanelState = { mode: "closed" } | { mode: "new"; defaults?: Partial<Task> } | { mode: "edit"; id: string };
 
@@ -53,7 +54,7 @@ export function TaskPanelProvider({ children }: { children: React.ReactNode }) {
 }
 
 function TaskSheet({ state, onClose }: { state: Exclude<PanelState, { mode: "closed" }>; onClose: () => void }) {
-  const { tasks, deps, addTask, updateTask, deleteTask, addDependency, removeDependency } = useStore();
+  const { tasks, deps, labels, taskLabels, members, addTask, updateTask, deleteTask, addDependency, removeDependency, toggleTaskLabel, createLabel } = useStore();
   const { openTask } = useTaskPanel();
   const existing = state.mode === "edit" ? tasks.find((t) => t.id === state.id) : undefined;
   const defaults = state.mode === "new" ? state.defaults : undefined;
@@ -65,11 +66,21 @@ function TaskSheet({ state, onClose }: { state: Exclude<PanelState, { mode: "clo
     priority: existing?.priority ?? defaults?.priority ?? "p2",
     due: existing?.due ?? defaults?.due ?? todayISO(),
     startDate: existing?.startDate ?? "",
+    assigneeId: existing?.assigneeId ?? defaults?.assigneeId ?? "",
     notes: existing?.notes ?? "",
     docUrl: existing?.docUrl ?? "",
   }));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [dateError, setDateError] = useState<string | null>(null);
+  // New tasks collect labels here and save them with the task; existing tasks save each toggle at once.
+  const [newLabelIds, setNewLabelIds] = useState<string[]>([]);
+  const selectedLabelIds = existing
+    ? taskLabels.filter((x) => x.taskId === existing.id).map((x) => x.labelId)
+    : newLabelIds;
+  function toggleLabel(labelId: string) {
+    if (existing) toggleTaskLabel(existing.id, labelId);
+    else setNewLabelIds((ids) => (ids.includes(labelId) ? ids.filter((x) => x !== labelId) : [...ids, labelId]));
+  }
 
   // Adding a blocker can push this task later on the server; keep the form in step
   // so pressing Save afterwards doesn't put the old dates back.
@@ -90,9 +101,15 @@ function TaskSheet({ state, onClose }: { state: Exclude<PanelState, { mode: "clo
       setDateError("The start date must be on or before the due date.");
       return;
     }
-    const clean = { ...draft, title: draft.title.trim(), docUrl: draft.docUrl?.trim() || undefined, startDate: draft.startDate || undefined };
+    const clean = {
+      ...draft,
+      title: draft.title.trim(),
+      docUrl: draft.docUrl?.trim() || undefined,
+      startDate: draft.startDate || undefined,
+      assigneeId: draft.assigneeId || undefined,
+    };
     if (existing) updateTask(existing.id, clean);
-    else addTask(clean);
+    else addTask(clean, newLabelIds);
     onClose();
   }
 
@@ -153,6 +170,20 @@ function TaskSheet({ state, onClose }: { state: Exclude<PanelState, { mode: "clo
           </label>
         </div>
         {dateError && <p className="text-sm text-bad">{dateError}</p>}
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="grid gap-1 text-sm">
+            <span className="text-muted">Assignee</span>
+            <select id="task-assignee" className={inputClass} value={draft.assigneeId} onChange={(e) => set("assigneeId", e.target.value)}>
+              <option value="">Unassigned</option>
+              {members.map((m) => (
+                <option key={m.userId} value={m.userId}>{memberName(m)}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <LabelPicker labels={labels} selected={selectedLabelIds} onToggle={toggleLabel} onCreate={createLabel} />
 
         {existing && (
           <Links
@@ -240,7 +271,7 @@ function Links({
         <select
           id="task-add-blocker"
           aria-label="Add a task this one waits for"
-          className={`${inputClass} py-1.5 text-xs`}
+          className={cn(inputClass, "py-1.5 text-xs")}
           value=""
           onChange={(e) => e.target.value && onAdd(e.target.value)}
         >
@@ -272,6 +303,84 @@ function LinkRow({ task, onOpen, onRemove }: { task: Task; onOpen: () => void; o
       <button type="button" onClick={onRemove} className="rounded p-0.5 text-muted hover:text-bad" aria-label={`Remove link to ${task.title}`}>
         <X className="size-3.5" />
       </button>
+    </div>
+  );
+}
+
+function LabelPicker({
+  labels,
+  selected,
+  onToggle,
+  onCreate,
+}: {
+  labels: Label[];
+  selected: string[];
+  onToggle: (id: string) => void;
+  onCreate: (name: string, color: Label["color"]) => Promise<Label | null>;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [color, setColor] = useState<Label["color"]>(LABEL_COLORS[labels.length % LABEL_COLORS.length]);
+
+  async function create() {
+    if (!name.trim()) return;
+    const label = await onCreate(name, color);
+    if (label) onToggle(label.id);
+    setName("");
+    setAdding(false);
+  }
+
+  return (
+    <div className="grid gap-1.5 text-sm">
+      <span className="text-muted">Labels</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {labels.map((l) => {
+          const on = selected.includes(l.id);
+          return (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => onToggle(l.id)}
+              aria-pressed={on}
+              className={`rounded transition-opacity ${on ? "" : "opacity-45 hover:opacity-80"}`}
+            >
+              <LabelChip label={l} className={on ? "ring-1 ring-current" : ""} />
+            </button>
+          );
+        })}
+        {!adding && (
+          <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-0.5 rounded border border-dashed border-line px-1.5 py-px text-[11px] text-muted hover:border-accent hover:text-accent">
+            <Plus className="size-3" /> New label
+          </button>
+        )}
+      </div>
+      {adding && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            id="new-label-name"
+            autoFocus
+            className={cn(inputClass, "w-40 py-1 text-xs")}
+            placeholder="e.g. 동일제약"
+            maxLength={40}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); create(); }
+              if (e.key === "Escape") { e.stopPropagation(); setAdding(false); }
+            }}
+          />
+          <div className="flex gap-1" role="radiogroup" aria-label="Label colour">
+            {LABEL_COLORS.map((c) => (
+              <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={c} onClick={() => setColor(c)}
+                className={`flex size-4 items-center justify-center rounded-full ${LABEL_DOT[c]}`}>
+                {color === c && <Check className="size-3 text-white" />}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="text-xs font-semibold text-accent" onClick={create}>Add</button>
+          <button type="button" className="text-xs text-muted" onClick={() => setAdding(false)}>Cancel</button>
+        </div>
+      )}
     </div>
   );
 }

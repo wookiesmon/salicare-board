@@ -17,6 +17,8 @@ export function AppGate({ children }: { children: React.ReactNode }) {
 
   const resolve = useCallback(async (session: Session | null) => {
     if (!session) return setPhase({ kind: "signed-out" });
+    // Saves this person's profile and joins any workspace they were invited to.
+    await supabase.rpc("accept_invites");
     const { data } = await supabase.from("workspaces").select("id, name, launch_date, launch_task_id").order("created_at").limit(1);
     const ws = data?.[0];
     setPhase(

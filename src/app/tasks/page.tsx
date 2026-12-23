@@ -1,18 +1,25 @@
 "use client";
 
+import { useState } from "react";
 import { Plus } from "lucide-react";
 import { addDays, formatDate, isOverdue, todayISO, type Task } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { useTaskPanel } from "@/components/task-panel";
-import { buttonClass, PageHeader, Panel, PhasePill, PriorityPill, StatusPill } from "@/components/ui";
+import { buttonClass, PageHeader, Panel, PhasePill, PriorityPill, StatusPill, TaskLabels } from "@/components/ui";
 
 export default function MyTasksPage() {
-  const { tasks, updateTask } = useStore();
+  const { tasks, updateTask, session, members, labels, taskLabels } = useStore();
+  const [mineOnly, setMineOnly] = useState(true);
+  const me = session.user.id;
+  // With a team, "My Tasks" means assigned to me or not yet assigned to anyone.
+  const hasTeam = members.length > 1;
   const { openTask, openNew } = useTaskPanel();
   const today = todayISO();
   const weekEnd = addDays(today, 7);
 
-  const open = tasks.filter((t) => t.status !== "done").sort((a, b) => a.due.localeCompare(b.due));
+  const open = tasks
+    .filter((t) => t.status !== "done" && (!hasTeam || !mineOnly || !t.assigneeId || t.assigneeId === me))
+    .sort((a, b) => a.due.localeCompare(b.due));
   const groups: { title: string; items: Task[] }[] = [
     { title: "Overdue", items: open.filter((t) => isOverdue(t, today)) },
     { title: "Today", items: open.filter((t) => t.due === today) },
@@ -23,6 +30,12 @@ export default function MyTasksPage() {
   return (
     <>
       <PageHeader title="My Tasks" subtitle={`${open.length} open tasks`}>
+        {hasTeam && (
+          <label className="flex items-center gap-2 text-sm text-muted">
+            <input id="mine-only" type="checkbox" className="accent-[var(--accent)]" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} />
+            Mine and unassigned only
+          </label>
+        )}
         <button className={buttonClass} onClick={() => openNew()}>
           <Plus className="size-4" /> New task
         </button>
@@ -42,6 +55,7 @@ export default function MyTasksPage() {
                   />
                   <PhasePill phaseId={t.phaseId} />
                   <button onClick={() => openTask(t.id)} className="min-w-0 flex-1 truncate text-left hover:text-accent">{t.title}</button>
+                  <span className="hidden gap-1 sm:flex"><TaskLabels taskId={t.id} labels={labels} taskLabels={taskLabels} /></span>
                   <PriorityPill priority={t.priority} />
                   <span className="hidden sm:inline"><StatusPill status={t.status} /></span>
                   <span className="font-mono text-xs whitespace-nowrap text-muted">{formatDate(t.due)}</span>

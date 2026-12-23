@@ -16,7 +16,7 @@ import { Lock, Plus } from "lucide-react";
 import { formatDate, isBlocked, PHASES, STATUSES, type Status, type Task } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { useTaskPanel } from "@/components/task-panel";
-import { inputClass, OverduePill, PageHeader, PhasePill, Pill, PriorityPill } from "@/components/ui";
+import { Avatar, inputClass, OverduePill, PageHeader, PhasePill, Pill, PriorityPill, TaskLabels } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 export default function BoardPage() {
@@ -97,7 +97,7 @@ function DraggableCard({ task }: { task: Task }) {
 
 function Card({ task, dragging }: { task: Task; dragging?: boolean }) {
   const { openTask } = useTaskPanel();
-  const { tasks, deps } = useStore();
+  const { tasks, deps, labels, taskLabels, members } = useStore();
   const blocked = task.status !== "done" && isBlocked(task.id, deps, tasks);
   return (
     <div
@@ -115,7 +115,11 @@ function Card({ task, dragging }: { task: Task; dragging?: boolean }) {
         {blocked && (
           <Pill tone="warn"><Lock className="mr-0.5 size-3" aria-hidden />blocked</Pill>
         )}
-        <span className="ml-auto font-mono text-[11px] text-muted">{formatDate(task.due)}</span>
+        <TaskLabels taskId={task.id} labels={labels} taskLabels={taskLabels} />
+        <span className="ml-auto flex items-center gap-1.5 font-mono text-[11px] text-muted">
+          {formatDate(task.due)}
+          <Avatar member={members.find((m) => m.userId === task.assigneeId)} />
+        </span>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { isOverdue, phaseOf, PRIORITY_LABEL, STATUSES, type Priority, type Status, type Task } from "@/lib/data";
+import { initials, isOverdue, memberName, phaseOf, PRIORITY_LABEL, STATUSES, type Label, type LabelColor, type Member, type Priority, type Status, type Task, type TaskLabel } from "@/lib/data";
 
 type Tone = "accent" | "ok" | "warn" | "bad" | "info" | "muted";
 
@@ -81,3 +81,62 @@ export const buttonClass =
 
 export const ghostButtonClass =
   "inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg hover:border-accent hover:text-accent";
+
+const LABEL_STYLE: Record<LabelColor, string> = {
+  teal: "bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200",
+  blue: "bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-200",
+  amber: "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200",
+  red: "bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200",
+  violet: "bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-200",
+  pink: "bg-pink-100 text-pink-800 dark:bg-pink-900/50 dark:text-pink-200",
+  green: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200",
+  slate: "bg-slate-200 text-slate-700 dark:bg-slate-700/60 dark:text-slate-200",
+};
+
+export const LABEL_DOT: Record<LabelColor, string> = {
+  teal: "bg-teal-500",
+  blue: "bg-sky-500",
+  amber: "bg-amber-500",
+  red: "bg-rose-500",
+  violet: "bg-violet-500",
+  pink: "bg-pink-500",
+  green: "bg-emerald-500",
+  slate: "bg-slate-500",
+};
+
+export function LabelChip({ label, className }: { label: Label; className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center rounded px-1.5 py-px text-[11px] font-medium whitespace-nowrap", LABEL_STYLE[label.color], className)}>
+      {label.name}
+    </span>
+  );
+}
+
+/** Labels on one task, in the workspace's label order. */
+export function TaskLabels({ taskId, labels, taskLabels }: { taskId: string; labels: Label[]; taskLabels: TaskLabel[] }) {
+  const ids = new Set(taskLabels.filter((x) => x.taskId === taskId).map((x) => x.labelId));
+  const mine = labels.filter((l) => ids.has(l.id));
+  if (!mine.length) return null;
+  return (
+    <>
+      {mine.map((l) => (
+        <LabelChip key={l.id} label={l} />
+      ))}
+    </>
+  );
+}
+
+export function Avatar({ member, size = "sm" }: { member: Member | undefined; size?: "sm" | "md" }) {
+  if (!member) return null;
+  return (
+    <span
+      title={memberName(member)}
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center rounded-full bg-accent-soft font-semibold text-accent",
+        size === "sm" ? "size-5 text-[9px]" : "size-7 text-[11px]",
+      )}
+    >
+      {initials(member)}
+    </span>
+  );
+}
