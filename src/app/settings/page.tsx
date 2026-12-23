@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Trash2, X } from "lucide-react";
 import { LABEL_COLORS, memberName, SUGGESTED_LABELS, type Label, type ViewFilters } from "@/lib/data";
+import { notifySlack } from "@/lib/slack-client";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Avatar, buttonClass, ghostButtonClass, inputClass, LABEL_DOT, LabelChip, PageHeader, Panel, Pill } from "@/components/ui";
@@ -26,6 +27,7 @@ export default function SettingsPage() {
       <TeamPanel />
       <LabelsPanel />
       <StarterViewsPanel />
+      <SlackPanel />
       <Panel title="Launch date">
         <div className="grid max-w-sm gap-2">
           <input id="launch-date" type="date" className={inputClass} value={launchDate} onChange={(e) => setLaunchDate(e.target.value)} />
@@ -278,6 +280,61 @@ function StarterViewsPanel() {
         </div>
       )}
       {!dongil && missing.length > 0 && <p className="mt-2 text-xs text-muted">Add the suggested labels first to also get a 동일제약 view.</p>}
+    </Panel>
+  );
+}
+
+type SlackStatus = { channel: boolean; command: boolean; digest: boolean; databaseKey: boolean };
+
+function SlackPanel() {
+  const [status, setStatus] = useState<SlackStatus | null>(null);
+  const [test, setTest] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  const [testError, setTestError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/slack/status")
+      .then((r) => r.json())
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, []);
+
+  async function sendTest() {
+    setTest("sending");
+    const res = await notifySlack({ type: "test" });
+    setTest(res.sent ? "sent" : "failed");
+    setTestError(res.sent ? null : res.error ?? "Slack didn't accept the message");
+  }
+
+  const row = (on: boolean | undefined, label: string, missing: string) => (
+    <li className="flex items-start gap-2 text-sm">
+      <span className={on ? "text-ok" : "text-muted"}>{on ? "●" : "○"}</span>
+      <span>
+        {label}
+        {!on && status && <span className="block text-xs text-muted">Needs {missing} in Vercel.</span>}
+      </span>
+    </li>
+  );
+
+  return (
+    <Panel title="Slack" aside={status ? (status.channel ? "Connected" : "Not set up") : ""}>
+      {!status ? (
+        <p className="text-sm text-muted">Checking…</p>
+      ) : (
+        <ul className="grid gap-1.5">
+          {row(status.channel, "Task updates in your channel", "SLACK_WEBHOOK_URL and SUPABASE_SERVICE_ROLE_KEY")}
+          {row(status.digest, "Daily digest at 8 AM (Korea time)", "CRON_SECRET")}
+          {row(status.command, "/task command", "SLACK_SIGNING_SECRET")}
+        </ul>
+      )}
+      {status?.channel && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <button className={ghostButtonClass} onClick={sendTest} disabled={test === "sending"}>
+            {test === "sending" ? "Sending…" : "Send a test message"}
+          </button>
+          {test === "sent" && <span className="text-ok">Sent. Check your Slack channel.</span>}
+          {test === "failed" && <span className="text-bad">Didn&apos;t send: {testError}.</span>}
+        </div>
+      )}
     </Panel>
   );
 }

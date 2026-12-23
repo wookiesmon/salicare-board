@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { buildTemplate, type Dependency, type Label, type LabelColor, type Member, type SavedView, type Status, type Task, type TaskLabel, type ViewFilters } from "./data";
+import { notifySlack } from "./slack-client";
 import { supabase } from "./supabase";
 
 // Tasks saved by the first, browser-only version of the app. Offered as an import on first setup.
@@ -180,7 +181,10 @@ export function StoreProvider({
         supabase.from("tasks").select("*").eq("workspace_id", wsId).order("due"),
         supabase.from("workspaces").select("launch_date").eq("id", wsId).single(),
       ]);
-      if (error) return fail("reload tasks", error.message);
+      if (error) {
+        fail("reload tasks", error.message);
+        return 0;
+      }
       const fresh = (data as TaskRow[]).map(fromRow);
       setTasks(fresh);
       if (ws.data) setWorkspace((w) => ({ ...w, launchDate: ws.data.launch_date }));
@@ -192,6 +196,7 @@ export function StoreProvider({
             (launchMoved && ws.data ? `. Launch is now ${ws.data.launch_date}.` : "."),
         );
       }
+      return moved.length;
     },
     [wsId, fail, workspace.launchTaskId],
   );
@@ -203,6 +208,7 @@ export function StoreProvider({
       setTasks((s) => [...s, task]);
       const { error } = await supabase.from("tasks").insert({ id: task.id, workspace_id: wsId, ...toRow(task) });
       if (error) return fail("add the task", error.message);
+      notifySlack({ type: "created", taskId: task.id });
       if (!labelIds.length) return;
       setTaskLabels((tl) => [...tl, ...labelIds.map((labelId) => ({ taskId: task.id, labelId }))]);
       const res = await supabase
@@ -215,17 +221,25 @@ export function StoreProvider({
 
   const updateTask = useCallback(
     (id: string, patch: Partial<Task>) => {
+      const before = tasksRef.current.find((t) => t.id === id);
+      const launchBefore = workspace.launchDate;
       setTasks((s) => s.map((t) => (t.id === id ? { ...t, ...patch } : t)));
       supabase
         .from("tasks")
         .update(toRow(patch))
         .eq("id", id)
-        .then(({ error }) => {
+        .then(async ({ error }) => {
           if (error) return fail("save the task", error.message);
-          if ("due" in patch || "startDate" in patch) refreshAfterReschedule(id);
+          const dueChanged = !!before && patch.due !== undefined && patch.due !== before.due;
+          const moved = "due" in patch || "startDate" in patch ? await refreshAfterReschedule(id) : 0;
+          // Tell Slack only about real changes; the panel's Save sends every field.
+          if (!before) return;
+          if (patch.status !== undefined && patch.status !== before.status) notifySlack({ type: "status", taskId: id, from: before.status });
+          if ("assigneeId" in patch && (patch.assigneeId || undefined) !== before.assigneeId) notifySlack({ type: "assigned", taskId: id });
+          if (dueChanged) notifySlack({ type: "rescheduled", taskId: id, from: before.due, moved, launchFrom: launchBefore });
         });
     },
-    [fail, refreshAfterReschedule],
+    [fail, refreshAfterReschedule, workspace.launchDate],
   );
 
   const moveTask = useCallback((id: string, status: Status) => updateTask(id, { status }), [updateTask]);

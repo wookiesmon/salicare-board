@@ -18,10 +18,24 @@ Then open http://localhost:3000. Press `C` anywhere to add a task.
 - [x] Step 5: records — Suppliers (with quotes) and Regulatory pages
 - [x] Step 6: task dependencies ("blocked by") with automatic rescheduling down to the launch date, and a Timeline (Gantt) view
 - [x] Step 7: team invites, assignees, labels and saved views (List filters, sidebar)
-- [ ] Next: Slack, calendar, Cmd-K
+- [x] Step 8: Slack: channel updates, 8 AM digest (Vercel Cron) and the /task command (`src/app/api/slack`)
+- [ ] Next: KakaoTalk reminder, calendar, Cmd-K
 - [ ] Steps 8–9: Google Docs and KakaoTalk integrations, daily reminder
 - [ ] Step 10: security pass, tests, deploy checklist
 
 Stack: Next.js, TypeScript, Tailwind CSS, Supabase, dnd-kit, lucide icons. Deploys on Vercel.
 
 The Supabase URL and publishable key default to the project's values in `src/lib/supabase.ts`; override them with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Never put the service-role key in this app.
+
+## Slack setup
+
+Set these in Vercel → Settings → Environment Variables, then redeploy:
+
+| Variable | Where it comes from |
+|---|---|
+| `SLACK_WEBHOOK_URL` | Slack app → Incoming Webhooks → the channel's webhook URL |
+| `SLACK_SIGNING_SECRET` | Slack app → Basic Information → App Credentials → Signing Secret |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API Keys → secret (service_role) key. Server-only; never expose it in the browser. |
+| `CRON_SECRET` | Any long random string. Vercel sends it to the daily digest route. |
+
+The `/task` slash command's Request URL is `https://salicare-board.vercel.app/api/slack/command`.
