@@ -9,19 +9,8 @@ create table public.profiles (
   created_at timestamptz not null default now()
 );
 
-create function private.handle_new_user() returns trigger
-language plpgsql security definer set search_path = '' as $$
-begin
-  insert into public.profiles (id, email) values (new.id, coalesce(new.email, ''))
-    on conflict (id) do nothing;
-  return new;
-end $$;
-create trigger on_auth_user_created after insert on auth.users
-  for each row execute function private.handle_new_user();
-
-insert into public.profiles (id, email)
-  select id, coalesce(email, '') from auth.users
-  on conflict (id) do nothing;
+-- Each person's profile is created or refreshed by the app at sign-in (see
+-- accept_invites below), so nothing hooks into Supabase's own accounts table.
 
 create function private.shares_workspace(other uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -56,7 +45,8 @@ create policy "owners invite" on public.workspace_invites
 create policy "owners cancel invites" on public.workspace_invites
   for delete to authenticated using (private.is_owner(workspace_id));
 
--- Called by the app after sign-in. Uses the verified email in the caller's login token.
+-- Called by the app after sign-in: saves the caller's profile and joins any workspace
+-- they were invited to. Uses the verified email in the caller's login token.
 create function public.accept_invites() returns integer
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -66,6 +56,8 @@ begin
   if auth.uid() is null or my_email = '' then
     return 0;
   end if;
+  insert into public.profiles (id, email) values (auth.uid(), my_email)
+    on conflict (id) do update set email = excluded.email;
   insert into public.workspace_members (workspace_id, user_id, role)
     select workspace_id, auth.uid(), 'member' from public.workspace_invites where email = my_email
     on conflict do nothing;
