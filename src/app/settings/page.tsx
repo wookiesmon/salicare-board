@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Trash2, X } from "lucide-react";
 import { LABEL_COLORS, memberName, SUGGESTED_LABELS, type Label, type ViewFilters } from "@/lib/data";
 import { notifySlack } from "@/lib/slack-client";
+import { supabase } from "@/lib/supabase";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Avatar, buttonClass, ghostButtonClass, inputClass, LABEL_DOT, LabelChip, PageHeader, Panel, Pill } from "@/components/ui";
@@ -28,6 +29,7 @@ export default function SettingsPage() {
       <LabelsPanel />
       <StarterViewsPanel />
       <SlackPanel />
+      <KakaoPanel />
       <Panel title="Launch date">
         <div className="grid max-w-sm gap-2">
           <input id="launch-date" type="date" className={inputClass} value={launchDate} onChange={(e) => setLaunchDate(e.target.value)} />
@@ -336,5 +338,93 @@ function SlackPanel() {
         </div>
       )}
     </Panel>
+  );
+}
+
+type KakaoStatus = { configured: boolean; connected: boolean; lastSentAt?: string | null; lastError?: string | null };
+
+const KAKAO_RESULT: Record<string, { tone: "ok" | "bad"; text: string }> = {
+  connected: { tone: "ok", text: "Connected. Check KakaoTalk: a welcome message is in your 나와의 채팅." },
+  denied: { tone: "bad", text: "You didn't allow KakaoTalk messages. Connect again and tick 카카오톡 메시지 전송." },
+  expired: { tone: "bad", text: "The connection took too long. Click Connect KakaoTalk again." },
+  error: { tone: "bad", text: "Kakao refused the connection. Check the Kakao app settings (Redirect URI and consent item), then try again." },
+};
+
+async function kakaoFetch(path: string, method = "GET") {
+  const { data } = await supabase.auth.getSession();
+  const res = await fetch(path, { method, headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` } });
+  return res.json().catch(() => ({}));
+}
+
+function KakaoPanel() {
+  const [status, setStatus] = useState<KakaoStatus | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+
+  useEffect(() => {
+    // Coming back from the Kakao login: show the result once, then tidy the address bar.
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("kakao");
+    if (result && KAKAO_RESULT[result]) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of the login result
+      setMessage(KAKAO_RESULT[result]);
+      window.history.replaceState(null, "", "/settings#kakao");
+    }
+    kakaoFetch("/api/kakao/status").then(setStatus);
+  }, []);
+
+  async function connect() {
+    setBusy("connect");
+    const res = await kakaoFetch("/api/kakao/connect", "POST");
+    if (res.url) window.location.href = res.url;
+    else {
+      setBusy(null);
+      setMessage({ tone: "bad", text: res.error ?? "Couldn't start the Kakao login." });
+    }
+  }
+
+  async function test() {
+    setBusy("test");
+    const res = await kakaoFetch("/api/kakao/test", "POST");
+    setBusy(null);
+    setMessage(res.sent ? { tone: "ok", text: "Sent. Check 나와의 채팅 in KakaoTalk." } : { tone: "bad", text: `Didn't send: ${res.error ?? "unknown error"}.` });
+    kakaoFetch("/api/kakao/status").then(setStatus);
+  }
+
+  async function disconnect() {
+    setBusy("disconnect");
+    await kakaoFetch("/api/kakao/disconnect", "POST");
+    setBusy(null);
+    setMessage({ tone: "ok", text: "Disconnected. No more KakaoTalk reminders." });
+    kakaoFetch("/api/kakao/status").then(setStatus);
+  }
+
+  return (
+    <div id="kakao" className="scroll-mt-6">
+      <Panel title="KakaoTalk morning reminder" aside={status ? (status.connected ? "Connected" : status.configured ? "Not connected" : "Not set up") : ""}>
+        <p className="text-sm text-muted">
+          Every day at 8 AM (Korea time), a short message to your own KakaoTalk (나와의 채팅): D-day, overdue tasks, today&apos;s tasks and the next 7 days.
+        </p>
+        {!status ? (
+          <p className="mt-3 text-sm text-muted">Checking…</p>
+        ) : !status.configured ? (
+          <p className="mt-3 text-sm text-muted">Needs KAKAO_REST_API_KEY in Vercel first.</p>
+        ) : status.connected ? (
+          <div className="mt-3 grid gap-2 text-sm">
+            {status.lastSentAt && <p className="text-muted">Last sent {new Date(status.lastSentAt).toLocaleString()}.</p>}
+            {status.lastError && <p className="text-bad">Last attempt failed: {status.lastError}. If it keeps failing, disconnect and connect again.</p>}
+            <div className="flex flex-wrap gap-2">
+              <button className={ghostButtonClass} onClick={test} disabled={!!busy}>{busy === "test" ? "Sending…" : "Send today's reminder now"}</button>
+              <button className={ghostButtonClass} onClick={disconnect} disabled={!!busy}>Disconnect</button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3">
+            <button className={buttonClass} onClick={connect} disabled={!!busy}>{busy === "connect" ? "Opening Kakao…" : "Connect KakaoTalk"}</button>
+          </div>
+        )}
+        {message && <p className={`mt-3 text-sm ${message.tone === "ok" ? "text-ok" : "text-bad"}`}>{message.text}</p>}
+      </Panel>
+    </div>
   );
 }

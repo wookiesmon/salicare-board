@@ -19,7 +19,8 @@ Then open http://localhost:3000. Press `C` anywhere to add a task.
 - [x] Step 6: task dependencies ("blocked by") with automatic rescheduling down to the launch date, and a Timeline (Gantt) view
 - [x] Step 7: team invites, assignees, labels and saved views (List filters, sidebar)
 - [x] Step 8: Slack: channel updates, 8 AM digest (Vercel Cron) and the /task command (`src/app/api/slack`)
-- [ ] Next: KakaoTalk reminder, calendar, Cmd-K
+- [x] Step 9: KakaoTalk morning reminder (나에게 보내기) sent with the 8 AM digest (`src/app/api/kakao`)
+- [ ] Next: calendar, Cmd-K
 - [ ] Steps 8–9: Google Docs and KakaoTalk integrations, daily reminder
 - [ ] Step 10: security pass, tests, deploy checklist
 
@@ -39,3 +40,13 @@ Set these in Vercel → Settings → Environment Variables, then redeploy:
 | `CRON_SECRET` | Any long random string. Vercel sends it to the daily digest route. |
 
 The `/task` slash command's Request URL is `https://salicare-board.vercel.app/api/slack/command`.
+
+## KakaoTalk reminder setup
+
+In Kakao Developers (developers.kakao.com), create an app, then:
+
+- Platform → Web: site domain `https://salicare-board.vercel.app`
+- Kakao Login: turn on, Redirect URI `https://salicare-board.vercel.app/api/kakao/callback`
+- Consent items: 카카오톡 메시지 전송 (`talk_message`), optional consent
+
+Set `KAKAO_REST_API_KEY` in Vercel (and `KAKAO_CLIENT_SECRET` if Client Secret is turned on), redeploy, then use Settings → KakaoTalk → Connect. Tokens are kept in `kakao_tokens`, which only the server can read.

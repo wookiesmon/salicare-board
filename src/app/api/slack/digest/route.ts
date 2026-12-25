@@ -2,14 +2,20 @@ import { NextResponse } from "next/server";
 import { addDays, daysBetween } from "@/lib/data";
 import { todayInSeoul } from "@/lib/slack-parse";
 import { admin, env, esc, postToSlack, shortDate } from "@/lib/server/slack";
+import { kakaoConfigured, sendForRow } from "@/lib/server/kakao";
+import { buildKakaoDigest } from "@/lib/server/digest";
 
 // Daily digest, run by Vercel Cron (vercel.json) at 23:00 UTC, which is 08:00 in Korea.
+// Posts to Slack (if set up) and sends each connected person a KakaoTalk reminder (if set up).
 // Vercel sends "Authorization: Bearer <CRON_SECRET>"; anything else is refused.
 export async function GET(req: Request) {
   if (!env.cronSecret || req.headers.get("authorization") !== `Bearer ${env.cronSecret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!env.webhookUrl || !env.serviceRoleKey) return NextResponse.json({ sent: false, reason: "not_configured" });
+  if (!env.serviceRoleKey) return NextResponse.json({ sent: false, reason: "not_configured" });
+
+  const kakao = await sendKakaoReminders();
+  if (!env.webhookUrl) return NextResponse.json({ sent: false, reason: "slack_not_configured", kakao });
 
   const db = admin();
   const today = todayInSeoul();
@@ -43,5 +49,26 @@ export async function GET(req: Request) {
 
   const text = sections.join("\n\n");
   const ok = await postToSlack(text, [{ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } }]);
-  return NextResponse.json({ sent: ok });
+  return NextResponse.json({ sent: ok, kakao });
+}
+
+async function sendKakaoReminders() {
+  if (!kakaoConfigured()) return { sent: 0, failed: 0 };
+  const { data: rows } = await admin().from("kakao_tokens").select("*");
+  let sent = 0;
+  const failures: string[] = [];
+  for (const row of rows ?? []) {
+    const text = await buildKakaoDigest(row.workspace_id);
+    if (!text) continue;
+    const result = await sendForRow(row, text);
+    if (result.ok) sent++;
+    else failures.push(result.error ?? "unknown error");
+  }
+  // A failed renewal means the person must reconnect; say so where the team will see it.
+  if (failures.length && env.webhookUrl) {
+    await postToSlack(
+      `⚠️ The KakaoTalk morning reminder couldn't be sent (${esc(failures[0])}). Reconnect it in <${env.appUrl}/settings#kakao|Settings → KakaoTalk>.`,
+    );
+  }
+  return { sent, failed: failures.length };
 }
